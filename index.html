@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://wfkrozhrazfotmuonuom.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Renningenieur Dashboard</title>
+<meta name="claude:search" content="Dashboard für Rennsimulationen. Man wählt zwei Runden einer Fahrt, sieht auf der Streckenkarte, wo Zeit verloren geht, sieht je Kurve die Ursache und spielt die Runde ab. Alle Messwerte lassen sich einblenden. Asphaltgrau mit rot-weißem Randstein. Auch: Telemetrie, Rundenvergleich, Sim Racing.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css"></head><body>
+<header>
+  <a class="brand" href="#fahrt">Renningenieur</a>
+  <nav aria-label="Ansichten">
+    <a href="#fahrt">Fahrt</a><a href="#analyse">Analyse</a><a href="#kurven">Konstanz</a><a href="#setup">Setup</a><a href="#fortschritt">Fortschritt</a>
+  </nav>
+  <div id="tools"></div>
+</header>
+<main id="main"><p class="wait">Fahrt wird geladen …</p></main>
+<div id="tip" hidden></div>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body></html>
