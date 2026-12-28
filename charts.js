@@ -103,3 +103,18 @@ function trackMap(host, curve, colors, opts) {
   const put = (c, f) => { const i = Math.min(n - 2, Math.floor(f)), t = f - i; c.setAttribute('cx', px[i] + (px[i + 1] - px[i]) * t); c.setAttribute('cy', py[i] + (py[i + 1] - py[i]) * t); };
   return { move(a, b) { put(own, a); ref.style.display = b == null ? 'none' : ''; if (b != null) put(ref, b); } };
 }
+
+/* The place over the time of a session, first place on top. places: [{time, position}], one entry per change. */
+function placeChart(host, places, duration, cars) {
+  const w = host.clientWidth, h = 240, L = 44, R = 12, top = 14, bottom = h - 30;
+  const all = places.map(p => p.position), first = Math.max(1, Math.min(...all) - 1), last = Math.max(first + 2, Math.min(cars ?? Infinity, Math.max(...all) + 1));
+  const X = t => L + t / (duration || 1) * (w - L - R), Y = p => top + (p - first) / (last - first) * (bottom - top);
+  const svg = el('svg', { viewBox: `0 0 ${w} ${h}`, height: h, role: 'img', 'aria-label': `Platz über die Zeit, von ${all[0]} auf ${all.at(-1)}` });
+  const step = Math.max(1, Math.ceil((last - first) / 6));
+  for (let p = first; p <= last; p += step) svg.append(el('line', { x1: L, x2: w - R, y1: Y(p), y2: Y(p), stroke: 'var(--line)' }), el('text', { x: L - 8, y: Y(p) + 4, 'text-anchor': 'end' }, p));
+  const minutes = duration / 60, tick = [1, 2, 5, 10, 15, 30, 60, 120, 240].find(m => minutes / m <= 8) || 480;
+  for (let m = 0; m <= minutes; m += tick) svg.append(el('text', { x: X(m * 60), y: h - 6, 'text-anchor': !m ? 'start' : X(m * 60) > w - 40 ? 'end' : 'middle' }, m ? m + ' min' : 'Start'));
+  svg.append(el('path', { d: linePath([...places.map(p => X(p.time)), X(duration)], [...all, all.at(-1)].map(Y), true), fill: 'none', stroke: 'var(--ink)', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+  svg.append(el('circle', { cx: X(duration), cy: Y(all.at(-1)), r: 7, fill: 'var(--best)', stroke: 'var(--panel)', 'stroke-width': 2 }));
+  host.append(svg);
+}

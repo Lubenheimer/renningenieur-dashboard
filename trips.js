@@ -11,6 +11,16 @@ const tripList = (() => {
 
   return {
     place, setting, laps, best,
+    /* The session of a trip that counts most: the last race, otherwise the last session. Null for trips from older recordings. */
+    event(trip) {
+      const all = (trip.lap_list || []).map(l => l.event).filter(Boolean);
+      return all.findLast(e => e.isRace) ?? all.at(-1) ?? null;
+    },
+    /* The whole field in the order it is shown. In a race by place, otherwise the distance to the fastest lap is what counts. */
+    field(session) {
+      const fastest = Math.min(...session.field.filter(c => c.bestLap != null).map(c => c.bestLap));
+      return session.field.map(c => ({ ...c, isFastest: c.bestLap === fastest, behind: session.event.isRace ? c.gap : c.bestLap == null ? null : c.bestLap - fastest }));
+    },
     /* Each trip with its best lap and the distance to the record on the same track in the same car. */
     overview(trips) {
       const record = new Map(groups(trips, setting).map(g => [setting(g[0]), g.map(best).filter(Boolean).sort(byRank)[0]]));
