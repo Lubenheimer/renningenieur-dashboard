@@ -11,6 +11,8 @@ const tripList = (() => {
 
   // As many as the app compares every lap with, see DashboardExport.cs.
   const RECORDS = 3;
+  // Seconds in one section, less is not worth a hint.
+  const NOTICEABLE = .02;
 
   return {
     place, setting, laps, best,
@@ -35,6 +37,15 @@ const tripList = (() => {
     overview(trips) {
       const record = new Map(groups(trips, setting).map(g => [setting(g[0]), g.map(best).filter(Boolean).sort(byRank)[0]]));
       return trips.map(trip => { const own = best(trip), r = record.get(setting(trip)); return { trip, best: own, isRecord: !!own && own.trip === r.trip, gap: own && own.clean === r.clean ? own.time - r.time : null }; });
+    },
+    /* The corners in which another clean lap of the same trip was faster than this one, the largest gain first. */
+    faster(session, index) {
+      const at = session.cornerLaps.indexOf(index), clean = session.cornerLaps.map(i => session.laps.some(l => l.index === i && l.isClean));
+      if (at < 0) return [];
+      return session.corners.map(({ number, start, end, times }) => {
+        const quickest = times.reduce((q, t, i) => clean[i] && t < times[q] ? i : q, at);
+        return { number, start, end, lap: session.cornerLaps[quickest], gain: times[at] - times[quickest] };
+      }).filter(x => x.number != null && x.gain >= NOTICEABLE).sort((a, b) => b.gain - a.gain);
     },
     games: trips => groups(trips, t => t.sim).map(g => ({ sim: g[0].sim, trips: g.length, laps: g.reduce((n, t) => n + t.laps, 0), tracks: groups(g, place).length, cars: groups(g.filter(t => t.car), t => t.car).length, last: g.reduce((a, t) => new Date(t.started_at) > new Date(a) ? t.started_at : a, g[0].started_at) })),
     /* One board per track. Laps of different games never meet, their tracks are not the same. */
