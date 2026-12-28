@@ -7,7 +7,7 @@ const lapTime = s => { if (s == null) return 'n. v.'; const ms = Math.round(s * 
 const signed = (v, d) => (v > 0 ? '+' : v < 0 ? '−' : '±') + num(Math.abs(v), d);
 const figs = list => `<dl class="figs">${list.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>`;
 
-let S, full, best, clean, state, trips = [], opened, filter = { text: '' }, everyLap = false, stop = () => {};
+let S, full, best, clean, state, trips = [], opened, filter = { text: '' }, everyLap = false, order = { by: 'date', down: true }, stop = () => {};
 const lap = i => S.laps.find(l => l.index === i) || S.others.find(l => l.index === i);
 const compare = (a, b) => S.comparisons.find(c => c.lap === a && c.reference === b);
 // Seconds behind the reference at each point, from the two exported time curves.
@@ -114,21 +114,26 @@ const dayName = t => {
   const start = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()), date = new Date(t.started_at), ago = Math.round((start(new Date()) - start(date)) / 864e5);
   return ago === 0 ? 'Heute' : ago === 1 ? 'Gestern' : date.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
 };
+/* A row that opens something, also with the keyboard. */
+const opens = (name, value) => `tabindex="0" data-${name}="${esc(value)}"`;
+main.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr[tabindex]')) e.target.click(); });
+const shortDay = t => { const d = new Date(t.started_at); return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: d.getFullYear() === new Date().getFullYear() ? undefined : '2-digit' }); };
 const bindTrips = () => main.querySelectorAll('[data-r]').forEach(b => b.onclick = () => go('fahrt', b.dataset.r));
 
 const views = {
   uebersicht() {
     main.innerHTML = `${filterBar()}<div id="list" class="list"></div>`;
     const compared = ({ best: b, isRecord, gap }) => !b ? '' : isRecord ? '<i class="dot"></i>deine Bestzeit hier' : gap == null ? 'nicht sauber' : `${num(gap, 3)}\u00a0s über deiner Bestzeit`;
+    const columns = [['date', 'Datum', 'l'], ['track', 'Strecke', 'l'], ['car', 'Auto', 'l wide'], ['sim', 'Spiel', 'l wide'], [null, 'Sitzung', 'l wide'], [null, 'Platz', 'wide'], ['laps', 'Runden', 'wide'], ['time', 'Beste Runde', ''], [null, 'zur Bestzeit', 'wide']];
     bindFilter(() => {
       const rows = tripList.overview(trips), ids = new Set(chosen().map(t => t.recording)), list = rows.filter(o => ids.has(o.trip.recording));
       // The trip that is most likely wanted: the latest one that has a lap time.
-      const top = filter.text ? null : list.find(o => o.best), rest = list.filter(o => o !== top), t = top?.trip, days = new Map();
-      for (const o of rest) { const d = dayName(o.trip); days.has(d) ? days.get(d).push(o) : days.set(d, [o]); }
+      const top = filter.text ? null : list.find(o => o.best), t = top?.trip;
       $('#list').innerHTML = `${top ? `<button class="latest" data-r="${esc(t.recording)}"><span class="about"><span class="mute">${top === list[0] ? 'Zuletzt gefahren' : 'Letzte Fahrt mit Rundenzeit'}, ${dayName(t)} um ${clock(t)}</span><b class="big">${esc(trackOf(t))}</b><span class="car">${esc(carOf(t))}</span><span class="mute">${[esc(t.sim), esc(eventText(tripList.event(t))), count(t.laps, 'Runde', 'Runden')].filter(Boolean).join(' · ')}</span>
         <b class="big time">${runTime(top.best)}</b><span class="mute">${compared(top)}</span><span class="act">Fahrt ansehen</span></span><span class="map" id="latest-map"></span></button>` : ''}
-        ${[...days].map(([d, all]) => `<section><h2>${d}</h2><div class="sessions">${all.map(o => `<button data-r="${esc(o.trip.recording)}"><span class="what"><b>${esc(trackOf(o.trip))}</b><span>${esc(carOf(o.trip))}</span></span><span class="when"><b>${esc(o.trip.sim)}</b><span>${[clock(o.trip), esc(eventText(tripList.event(o.trip))), count(o.trip.laps, 'Runde', 'Runden')].filter(Boolean).join(' · ')}</span></span><span class="best"><b>${runTime(o.best)}</b><span>${compared(o)}</span></span></button>`).join('')}</div></section>`).join('')}
+        ${list.length ? `<section class="panel"><h2>Alle Fahrten</h2><div class="scroll"><table class="rows trip-list"><thead><tr>${columns.map(([by, name, c]) => `<th class="${c}"${by === order.by ? ` aria-sort="${order.down ? 'descending' : 'ascending'}"` : ''}>${by ? `<button data-by="${by}">${name}${by === order.by ? order.down ? ' ▾' : ' ▴' : ''}</button>` : name}</th>`).join('')}</tr></thead><tbody>${tripList.sort(list, order.by, order.down).map(o => { const t = o.trip, e = tripList.event(t); return `<tr ${opens('r', t.recording)}><td class="l">${shortDay(t)}<span class="mute">, ${clock(t)}</span></td><td class="l"><b>${esc(trackOf(t))}</b><span class="narrow">${esc(carOf(t))}</span></td><td class="l wide">${esc(carOf(t))}</td><td class="l wide">${esc(t.sim)}</td><td class="l wide">${esc(e?.kind || '–')}</td><td class="wide">${placeText(e) ? `${e.position}${e.cars ? `<span class="mute"> von ${e.cars}</span>` : ''}` : '–'}</td><td class="wide">${num(t.laps)}</td><td><b>${o.best ? runTime(o.best) : '–'}</b></td><td class="wide">${!o.best ? '–' : o.isRecord ? '<i class="dot"></i>Bestzeit' : o.gap == null ? 'nicht sauber' : `+${num(o.gap, 3)}`}</td></tr>`; }).join('')}</tbody></table></div><p class="mute small"><i class="dot"></i>schnellste saubere Runde auf dieser Strecke mit diesem Auto. Ein Klick auf eine Überschrift sortiert.</p></section>` : ''}
         ${list.length ? '' : '<p class="lead">Dazu gibt es keine Fahrt.</p>'}`;
+      main.querySelectorAll('[data-by]').forEach(b => b.onclick = () => { const by = b.dataset.by; order = { by, down: by === order.by ? !order.down : by === 'date' || by === 'laps' }; show(true); });
       bindTrips();
       if (top) latestMap(t.recording);
     });
@@ -141,12 +146,13 @@ const views = {
     $('#by-lap').onclick = () => { everyLap = true; show(true); };
     bindFilter(() => {
     boards = tripList.boards(chosen(), everyLap);
-    $('#list').innerHTML = `${boards.length ? `<div class="boards">${boards.map((b, n) => `<section class="panel board"><h2>${esc(trackOf(b.trip))}</h2><p class="mute">${esc(b.trip.sim)} · ${count(b.trips, 'Fahrt', 'Fahrten')}, ${count(b.laps, 'Runde', 'Runden')}</p>
-        <ol>${b.rows.map((r, i) => `<li><button data-r="${esc(r.trip.recording)}"${i ? '' : ' class="first"'}><b class="big">${i + 1}</b><span class="what"><b>${esc(carOf(r.trip))}</b><span>${day(r.trip)} · Runde ${r.number}${everyLap ? '' : ` · aus ${count(r.laps, 'Runde', 'Runden')}`}${r.clean ? '' : ' · nicht sauber'}</span></span><span class="best"><b class="big">${runTime(r)}</b><span>${i ? signed(r.gap, 3) + '\u00a0s' : 'Bestzeit'}</span></span></button>${canPin(r) ? `<button class="pin" data-pin="${n}/${i}" aria-pressed="${isPinned(r)}">${isPinned(r) ? 'Deine Vergleichsrunde' : 'Als Vergleichsrunde nehmen'}</button>` : ''}</li>`).join('')}</ol>
-        ${b.bestSectors.length ? `<p class="mute small">Beste Sektoren${b.cars > 1 ? ' über alle Autos' : ''}: ${b.bestSectors.map((s, i) => `S${i + 1} ${num(s, 2)}`).join(' · ')}</p>` : ''}</section>`).join('')}</div>` : '<p class="lead">Hier gibt es noch keine Rundenzeit.</p>'}
-      <p class="mute small">Mit deiner Vergleichsrunde startet jede Fahrt mit diesem Auto auf dieser Strecke. Noch ein Klick hebt die Wahl auf.${cloud.compare ? '' : ' Online geht das mit deinen drei schnellsten Runden je Auto.'} Nicht sauber sind Runden mit Vorfall, neben der Strecke oder ungültige, sie stehen immer hinter den sauberen. ≈ heißt berechnete Zeit.</p>`;
+    const pinButton = (r, n, i) => canPin(r) ? `<button class="pin" data-pin="${n}/${i}" aria-pressed="${isPinned(r)}">${isPinned(r) ? 'gewählt' : 'wählen'}</button>` : '';
+    const sectors = Math.max(0, ...boards.flatMap(b => b.rows.map(r => r.sectors.length)));
+    $('#list').innerHTML = `${boards.length ? `<section class="panel"><div class="scroll"><table class="rows board"><thead><tr><th></th><th class="l">Auto</th><th>Beste Runde</th><th>Abstand</th>${Array.from({ length: sectors }, (_, i) => `<th class="wide">S${i + 1}</th>`).join('')}<th class="wide">Datum</th><th class="wide">${everyLap ? 'Runde' : 'Runden'}</th><th class="wide">Vergleichsrunde</th></tr></thead>${boards.map((b, n) => `<tbody><tr class="group"><th colspan="${7 + sectors}"><b>${esc(trackOf(b.trip))}</b> <span class="mute">${esc(b.trip.sim)}, ${count(b.trips, 'Fahrt', 'Fahrten')}</span></th></tr>
+        ${b.rows.map((r, i) => `<tr ${opens('r', r.trip.recording)}><td>${i + 1}</td><td class="l"><b>${esc(carOf(r.trip))}</b>${r.clean ? '' : '<span class="mute"> nicht sauber</span>'}<span class="narrow">${day(r.trip)}${pinButton(r, n, i)}</span></td><td><b>${runTime(r)}</b></td><td>${i ? signed(r.gap, 3) : '<i class="dot"></i>Bestzeit'}</td>${Array.from({ length: sectors }, (_, k) => `<td class="wide">${r.sectors[k] == null ? '–' : (r.clean && r.sectors[k] === b.bestSectors[k] ? '<i class="dot"></i>' : '') + num(r.sectors[k], 2)}</td>`).join('')}<td class="wide">${day(r.trip)}</td><td class="wide">${everyLap ? r.number : num(r.laps)}</td><td class="wide">${pinButton(r, n, i)}</td></tr>`).join('')}</tbody>`).join('')}</table></div></section>` : '<p class="lead">Hier gibt es noch keine Rundenzeit.</p>'}
+      <p class="mute small"><i class="dot"></i>Bestzeit oder bester Sektor auf der Strecke. Gegen deine Vergleichsrunde wird jede langsamere Runde mit diesem Auto auf dieser Strecke gehalten. Noch ein Klick hebt die Wahl auf.${cloud.compare ? '' : ' Online geht das mit deinen drei schnellsten Runden je Auto.'} Nicht sauber sind Runden mit Vorfall, neben der Strecke oder ungültige, sie stehen immer hinter den sauberen. ≈ heißt berechnete Zeit.</p>`;
     bindTrips();
-    main.querySelectorAll('[data-pin]').forEach(b => b.onclick = () => { const [n, i] = b.dataset.pin.split('/'); pin(boards[n].rows[i]); show(true); });
+    main.querySelectorAll('[data-pin]').forEach(b => b.onclick = e => { e.stopPropagation(); const [n, i] = b.dataset.pin.split('/'); pin(boards[n].rows[i]); show(true); });
     });
   },
 
@@ -156,17 +162,16 @@ const views = {
     const own = lap(state.lap), against = reference(), c = against == null ? null : compare(state.lap, against), ref = c && lap(against), A = S.curves[state.lap], B = c && S.curves[against];
     const better = tripList.faster(S, state.lap), names = [['ink', `Runde ${own.number}`], ...(ref ? [['ref', `Runde ${ref.number}`]] : [])];
     main.innerHTML = `<div class="trip">
-      <section class="panel col laps-col"><h2>Deine Runden</h2><div id="laps">${full.map(l => `<button data-lap="${l.index}" aria-pressed="${l === own}"><span class="row1"><span>Runde ${l.number}</span><b class="big">${l.isOfficial ? '' : '≈ '}${lapTime(l.time)}</b></span>
-        <span class="row2"><span>${l === best ? '<i class="dot"></i>Bestzeit' : `+${num(l.time - best.time, 3)}\u00a0s`}${note(l) ? ' · ' + note(l) : ''}</span>${l.index === state.ref ? '<em>Vergleich</em>' : ''}</span>${l.sectorTimes.length ? `<span class="row3">${l.sectorTimes.map((t, i) => `<span>${l.isClean && t === S.bestSectors[i] ? '<i class="dot" title="bester Sektor"></i>' : ''}${num(t, 2)}</span>`).join('')}</span>` : ''}</button>`).join('')}</div>
-        <p class="mute small">Luft ${unit(S.airTemperature, 0, '°C')}, Asphalt ${unit(S.trackTemperature, 0, '°C')}${S.laps.length > full.length ? `. ${count(S.laps.length - full.length, 'unvollständige Runde ist', 'unvollständige Runden sind')} ausgeblendet` : ''}</p></section>
+      <section class="panel col laps-col"><h2>Deine Runden</h2><div id="laps"><table class="rows"><thead><tr><th>Runde</th><th>Zeit</th><th>Abstand</th>${S.bestSectors.map((_, i) => `<th class="sector">S${i + 1}</th>`).join('')}</tr></thead><tbody>${full.map(l => `<tr ${opens('lap', l.index)}${l === own ? ' aria-selected="true"' : ''}><td>${l.number}${note(l) ? `<span class="flag" title="${note(l)}">!</span>` : ''}</td><td><b>${l.isOfficial ? '' : '≈ '}${lapTime(l.time)}</b></td><td>${l === best ? '<i class="dot"></i>Bestzeit' : `+${num(l.time - best.time, 3)}`}</td>${S.bestSectors.map((_, i) => `<td class="sector">${l.sectorTimes[i] == null ? '–' : (l.isClean && l.sectorTimes[i] === S.bestSectors[i] ? '<i class="dot" title="bester Sektor"></i>' : '') + num(l.sectorTimes[i], 2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        <p class="mute small">${full.some(note) ? '<span class="flag">!</span> Vorfall, neben der Strecke oder ungültig. ' : ''}Luft ${unit(S.airTemperature, 0, '°C')}, Asphalt ${unit(S.trackTemperature, 0, '°C')}${S.laps.length > full.length ? `. ${count(S.laps.length - full.length, 'unvollständige Runde ist', 'unvollständige Runden sind')} ausgeblendet` : ''}</p></section>
       <section class="panel col map-col"><div class="map" id="map"></div><div class="top">${c ? lossKey() : better.length ? keys([['loss', 'hier warst du schon schneller'], ['ref', 'keine saubere Runde war spürbar schneller']]) : '<span></span>'}${keys(names).replaceAll('<i ', '<i class="ball" ')}</div>
         <div class="play"><button class="main" id="play">Abspielen</button><button id="speed" aria-label="Geschwindigkeit">1×</button><input type="range" id="seek" min="0" max="${S.trackLengthRounded}" step="1" aria-label="Position auf der Strecke"><b class="big gap" id="gap"></b></div></section>
       <section class="panel col answer">${state.corner != null ? cornerSide(c, ref, better) : c ? lapSide(c, own, ref) : bestSide(own, better)}</section>
       <section class="panel charts" id="charts"><div class="top"><h2>${state.corner != null ? `Kurve ${state.corner} im Verlauf` : 'Die ganze Runde im Verlauf'}</h2>${keys(names)}<label class="switch"><input type="checkbox" id="all"${state.all ? ' checked' : ''}>Gas, Bremse, Gang und Lenkung</label></div></section></div>${steady()}`;
 
-    const box = $('#laps'), picked = box.querySelector('[aria-pressed=true]');
-    box.scrollTop = state.scroll ?? picked.offsetTop - 80; box.scrollLeft = state.scrollLeft ?? picked.offsetLeft - 40;
-    box.onscroll = () => { state.scroll = box.scrollTop; state.scrollLeft = box.scrollLeft; };
+    const box = $('#laps'), picked = box.querySelector('[aria-selected]');
+    box.scrollTop = state.scroll ?? picked.offsetTop - 80;
+    box.onscroll = () => state.scroll = box.scrollTop;
     main.querySelectorAll('[data-lap]').forEach(b => b.onclick = () => { state.lap = +b.dataset.lap; state.why = undefined; show(true); });
     main.querySelectorAll('[data-steady]').forEach(b => b.onclick = () => { const k = S.corners.find(k => k.number === +b.dataset.steady); toCorner(S.cornerLaps[k.times.indexOf(Math.max(...k.times))], k.number); });
     if ($('#steady')) $('#steady').ontoggle = e => state.steady = e.target.open;
@@ -289,10 +294,10 @@ const views = {
   fortschritt() {
     const now = trips.find(t => t.recording === opened), mine = trips.filter(t => tripList.setting(t) === tripList.setting(now) && t.best_time != null).reverse();
     if (!mine.length) return empty('Hier gibt es noch keine Rundenzeit', 'Fahr eine volle Runde, dann siehst du hier deinen Fortschritt.');
-    const gain = mine[0].best_time - Math.min(...mine.map(t => t.best_time));
+    const fastest = Math.min(...mine.map(t => t.best_time)), gain = mine[0].best_time - fastest;
     main.innerHTML = `<div><h2 class="title">${mine.length < 2 ? 'Deine erste Fahrt hier ist der Startpunkt' : gain >= .001 ? `${num(gain, 3)}&nbsp;s schneller als bei deiner ersten Fahrt` : 'Deine erste Fahrt hier ist noch die schnellste'}</h2><p class="lead">Alle deine Fahrten mit diesem Auto auf dieser Strecke.</p></div>
       <div class="grid two"><section class="panel"><h2>Bestzeit je Fahrt</h2><div class="chart" id="prog"></div></section>
-      <section class="panel"><h2>Deine Fahrten</h2><div class="trips">${[...mine].reverse().map(t => `<button data-r="${esc(t.recording)}"><b>${day(t)}</b><b>${lapTime(t.best_time)}</b><span>${t.laps === 1 ? '1 volle Runde' : t.laps + ' volle Runden'}</span><span>ansehen</span></button>`).join('')}</div></section></div>`;
+      <section class="panel"><h2>Deine Fahrten</h2><table class="rows"><thead><tr><th>Datum</th><th>Runden</th><th>Beste Runde</th><th>Abstand</th></tr></thead><tbody>${[...mine].reverse().map(t => `<tr ${opens('r', t.recording)}${t === now ? ' aria-selected="true"' : ''}><td>${day(t)}</td><td>${num(t.laps)}</td><td><b>${lapTime(t.best_time)}</b></td><td>${t.best_time === fastest ? '<i class="dot"></i>Bestzeit' : `+${num(t.best_time - fastest, 3)}`}</td></tr>`).join('')}</tbody></table></section></div>`;
     bindTrips();
     const host = $('#prog'), w = host.clientWidth, h = 300, times = mine.map(t => t.best_time), top = Math.min(...times), low = Math.max(...times), pad = Math.max(.2, (low - top) * .15);
     const X = i => times.length === 1 ? w / 2 : 76 + i * (w - 130) / (times.length - 1), Y = t => 20 + (low + pad - t) / (low - top + 2 * pad) * (h - 60), svg = el('svg', { viewBox: `0 0 ${w} ${h}`, height: h, role: 'img', 'aria-label': 'Bestzeit je Fahrt' });
@@ -307,13 +312,14 @@ const views = {
 
 /* The places a comparison is about: where the lap lost most or, for a lap that is the faster one, where it won most. */
 const strongest = (c, own, ref) => own.time >= ref.time ? c.findings : c.sections.filter(x => x.number != null && x.matters && x.loss < 0).sort((a, b) => a.loss - b.loss).slice(0, 3);
-const placeCard = (number, title, seconds, text) => `<button data-c="${number ?? ''}"${number == null ? ' disabled' : ''}><b>${esc(title)}</b><b>${num(seconds, 2)}&nbsp;s</b>${text ? `<span>${esc(text)}</span>` : ''}</button>`;
+/* The places that matter, one row each: corner, seconds, what to do. */
+const placeTable = (seconds, rows, kind = '') => `<table class="rows places ${kind}"><thead><tr><th>Kurve</th><th>${seconds}</th>${rows.some(r => r[2]) ? '<th class="l">Was du ändern kannst</th>' : ''}</tr></thead><tbody>${rows.map(([number, time, text]) => `<tr${number == null ? '' : ' ' + opens('c', number)}><td>${number ?? 'Start/Ziel'}</td><td><b>${num(time, 2)}&nbsp;s</b></td>${rows.some(r => r[2]) ? `<td class="l">${esc(text)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
 /* The best lap is not measured against a slower one. It shows where another lap of this trip was already faster. */
 function bestSide(own, better) {
   const gain = own === best && S.idealTime != null ? own.time - S.idealTime : 0, goal = x => compare(own.index, x.lap)?.findings.find(f => f.number === x.number)?.goals[0];
   return `<div><h2 class="title">${own === best ? 'Deine Bestzeit' : `Runde ${own.number}`}</h2><p class="lead">Runde ${own.number}, ${lapTime(own.time)}.${gain >= .01 ? ` Mit deinen besten Abschnitten aus allen sauberen Runden wären <b>≈&nbsp;${lapTime(S.idealTime)}</b> drin.` : ''}</p></div>
     ${state.why ? `<p class="bad">${esc(state.why)}</p>` : ''}
-    ${better.length ? `<h3>Hier warst du schon schneller</h3><div class="todo">${better.slice(0, 3).map(x => placeCard(x.number, place(x.number), x.gain, `Schneller in Runde ${lap(x.lap).number}.${goal(x) ? ' ' + goal(x) + '.' : ''}`)).join('')}</div>`
+    ${better.length ? `<h3>Hier warst du schon schneller</h3>${placeTable('Gewinn', better.slice(0, 3).map(x => [x.number, x.gain, `${goal(x) ? goal(x) + '. ' : ''}Schneller in Runde ${lap(x.lap).number}.`]))}`
       : full.length < 2 ? '<p>Fahr eine zweite volle Runde, dann siehst du hier, in welchen Kurven noch Zeit steckt.</p>' : '<p>In keiner anderen sauberen Runde warst du in einer Kurve spürbar schneller.</p>'}
     ${setupTip()}${otherLap()}`;
 }
@@ -322,7 +328,7 @@ function lapSide(c, own, ref) {
   const gap = own.time - ref.time, slower = gap >= 0, biggest = Math.max(...c.sections.map(x => Math.abs(x.loss))) || 1, places = strongest(c, own, ref);
   return `<div><h2 class="title">Runde ${own.number}</h2><p class="lead"><b>${num(Math.abs(gap), 3)}&nbsp;s ${slower ? 'langsamer' : 'schneller'}</b> als ${refName(ref)}${ref === best ? ` aus Runde ${ref.number}` : ''}.</p></div>
     ${state.why ? `<p class="bad">${esc(state.why)}</p>` : ''}
-    ${places.length ? `<h3>${slower ? 'Hier hast du die Zeit verloren' : 'Hier warst du schneller'}</h3><div class="todo${slower ? '' : ' won'}">${places.map(x => slower ? placeCard(x.number, x.place, x.loss, x.goals[0] || 'Keine klare Ursache') : placeCard(x.number, place(x.number), -x.loss)).join('')}</div>` : '<p>Der Unterschied verteilt sich, keine Kurve sticht heraus.</p>'}
+    ${places.length ? `<h3>${slower ? 'Hier hast du die Zeit verloren' : 'Hier warst du schneller'}</h3>${slower ? placeTable('Verlust', places.map(x => [x.number, x.loss, x.goals[0] || 'Keine klare Ursache'])) : placeTable('Vorsprung', places.map(x => [x.number, -x.loss, '']), 'won')}` : '<p>Der Unterschied verteilt sich, keine Kurve sticht heraus.</p>'}
     <details id="corners"${state.bars ? ' open' : ''}><summary>Alle Kurven</summary><div class="bars">${c.sections.map(x => { const w = Math.abs(x.loss) / biggest * 50; return `<button data-c="${x.number ?? ''}"${x.number == null ? ' disabled' : ''}><span>${place(x.number)}</span><span class="rail"><i style="background:${tone(x)};width:${w}%;${x.loss > 0 ? 'left:50%' : `right:50%`}"></i></span><b>${signed(+x.loss.toFixed(2), 2)}</b></button>`; }).join('')}</div>
     <p class="mute small">Sekunden je Abschnitt. Rechts der Mitte war Runde ${esc(own.number)} langsamer, links schneller.</p></details>
     ${lapFigures(own, ref)}${otherLap()}${slower && c.findings.length ? '<div id="summary" class="stack"></div>' : ''}`;

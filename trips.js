@@ -38,6 +38,11 @@ const tripList = (() => {
       const record = new Map(groups(trips, setting).map(g => [setting(g[0]), g.map(best).filter(Boolean).sort(byRank)[0]]));
       return trips.map(trip => { const own = best(trip), r = record.get(setting(trip)); return { trip, best: own, isRecord: !!own && own.trip === r.trip, gap: own && own.clean === r.clean ? own.time - r.time : null }; });
     },
+    /* Entries of the overview in the order of one column. Trips without a lap time stay at the end. */
+    sort(entries, by, down) {
+      const value = { date: o => new Date(o.trip.started_at).getTime(), track: o => o.trip.track ?? '', car: o => o.trip.car ?? '', sim: o => o.trip.sim, laps: o => o.trip.laps, time: o => o.best?.time ?? null }[by];
+      return [...entries].sort((x, y) => { const a = value(x), b = value(y); return a === null || b === null ? (a === null) - (b === null) : (typeof a === 'string' ? a.localeCompare(b, 'de') : a - b) * (down ? -1 : 1); });
+    },
     /* The corners in which another clean lap of the same trip was faster than this one, the largest gain first. */
     faster(session, index) {
       const at = session.cornerLaps.indexOf(index), clean = session.cornerLaps.map(i => session.laps.some(l => l.index === i && l.isClean));
