@@ -16,6 +16,11 @@ const tripList = (() => {
     place, setting, laps, best,
     /* The fastest laps with this car on this track. Only these can be compared with online. */
     records: (trips, trip) => trip.track && trip.car ? trips.filter(t => setting(t) === setting(trip)).flatMap(laps).sort(byRank).slice(0, RECORDS) : [],
+    /* The trips whose game, track, car or kind of session hold every word, in any order. */
+    search(trips, text) {
+      const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+      return trips.filter(t => { const all = [t.sim, t.track, t.track_configuration, t.car, ...(t.lap_list || []).map(l => l.event?.kind)].join(' ').toLowerCase(); return words.every(w => all.includes(w)); });
+    },
     /* The session of a trip that counts most: the last race, otherwise the last session. Null for trips from older recordings. */
     event(trip) {
       const all = (trip.lap_list || []).map(l => l.event).filter(Boolean);

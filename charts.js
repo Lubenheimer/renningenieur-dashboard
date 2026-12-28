@@ -84,19 +84,20 @@ function trackMap(host, curve, colors, opts) {
     const hot = opts.hot.includes(c.number);
     if (!hot && clear(x, y) < width / 2 + 12) continue;
     placed.push([x, y]);
-    const g = el('g', { style: 'cursor:pointer' });
-    g.append(el('circle', { cx: x, cy: y, r: 14, fill: hot ? 'var(--loss)' : 'transparent' }));
+    const g = el('g', { style: opts.onCorner ? 'cursor:pointer' : '' });
+    g.append(el('circle', { cx: x, cy: y, r: 14, fill: hot ? 'var(--loss)' : 'var(--raise)' }));
     g.append(el('text', { x, y: y + 5, 'text-anchor': 'middle', style: hot ? 'fill:var(--bg);font-weight:700' : 'font-weight:600' }, c.number));
-    g.addEventListener('click', () => opts.onCorner(c.number)); svg.append(g);
+    if (opts.onCorner) g.addEventListener('click', e => { e.stopPropagation(); opts.onCorner(c.number); }); svg.append(g);
   }
   const ref = el('circle', { r: width * .62, fill: 'var(--ref)', stroke: 'var(--panel)', 'stroke-width': 3 }), own = el('circle', { r: width * .78, fill: 'var(--ink)', stroke: 'var(--panel)', 'stroke-width': 3 });
   if (opts.onPick) {
     svg.append(ref, own);
-    const pick = e => {
+    const near = (e, use) => {
       const b = svg.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = 0, m = 1e9;
       for (let i = 0; i < n; i++) { const d = Math.hypot(px[i] - x, py[i] - y); if (d < m) { m = d; best = i; } }
-      if (m < 45) opts.onPick(best * opts.step, e.type);
-    };
+      if (m < 45) use(best * opts.step);
+    }, pick = e => near(e, m => opts.onPick(m, e.type));
+    if (opts.onTrack) { svg.style.cursor = 'pointer'; svg.addEventListener('click', e => near(e, opts.onTrack)); }
     svg.addEventListener('pointermove', pick); svg.addEventListener('pointerdown', pick);
   }
   host.append(svg);
