@@ -26,7 +26,7 @@ const refName = () => state.ref === best.index ? 'deine Bestzeit' : `Runde ${lap
 const first = () => S.setupAdvice?.hints.find(h => h.rank === 'first');
 const setupTip = () => first() ? `<button class="tip" data-setup><span>Am Setup zuerst ausprobieren</span><b>${esc(first().title)}</b><span>Warum und was noch geht</span></button>` : '';
 const bindTip = () => main.querySelectorAll('[data-setup]').forEach(b => b.onclick = () => go('setup'));
-const toCorner = (own, n) => { state.lap = own; state.ref = best.index; pickRef(); state.corner = n; go('analyse'); };
+const toCorner = (own, n, ref = best.index) => { state.lap = own; state.ref = ref; pickRef(); state.corner = n; go('analyse'); };
 
 /* What was different in one corner, as sentences with both values. */
 function cornerFacts(x) {
@@ -56,6 +56,24 @@ const tripPages = { fahrt: 'Fahrt', rennen: 'Platzierung', analyse: 'Analyse', k
 // A place among one car says nothing.
 const placeText = e => e?.position == null || e.cars === 1 ? '' : `Platz ${e.position}${e.cars ? ` von ${e.cars}` : ''}`;
 const eventText = e => e ? [e.kind, placeText(e)].filter(Boolean).join(', ') : '';
+
+/* The lap chosen in the leaderboard, one for each game, track and car. Every trip with that car on that track starts with it. */
+const pins = (() => { try { return JSON.parse(localStorage.getItem('pins')) || {}; } catch { return {}; } })();
+const isPinned = r => { const p = pins[tripList.setting(r.trip)]; return !!p && p.recording === r.trip.recording && p.lap === r.index; };
+const canPin = r => r.trip.track && r.trip.car && (cloud.compare || tripList.records(trips, r.trip).some(x => x.trip === r.trip && x.index === r.index));
+function pin(r) {
+  const key = tripList.setting(r.trip);
+  isPinned(r) ? delete pins[key] : pins[key] = { recording: r.trip.recording, lap: r.index };
+  try { localStorage.setItem('pins', JSON.stringify(pins)); } catch {}
+  // The open trip starts afresh with the new lap.
+  S = null;
+}
+/* The chosen lap by the name it has in the open trip, if it can be compared with there. */
+function pinned() {
+  const now = trips.find(t => t.recording === opened), p = now && pins[tripList.setting(now)];
+  const index = !p ? undefined : p.recording === opened ? p.lap : p.recording + '|' + p.lap;
+  return full.some(l => l.index === index) || S.others.some(l => l.index === index) ? index : undefined;
+}
 
 /* The address holds the page and the trip, so that back, reload and bookmarks work. */
 function route() {
@@ -111,11 +129,12 @@ const views = {
     const boards = tripList.boards(chosen(), everyLap);
     main.innerHTML = `<div>${filter.sim ? gameTag(filter.sim) : ''}<h1>Deine Bestenliste</h1><p class="lead">${everyLap ? 'Deine zehn schnellsten Runden je Strecke.' : 'Deine beste Runde mit jedem Auto, je Strecke.'}</p></div>
       <section class="panel bar"><div class="modes" role="group" aria-label="Ansicht"><button id="by-car" aria-pressed="${!everyLap}">Beste je Auto</button><button id="by-lap" aria-pressed="${everyLap}">Schnellste Runden</button></div>${filterBar()}</section>
-      ${boards.length ? `<div class="boards">${boards.map(b => `<section class="panel board" data-game="${kerb(b.trip.sim)}"><header class="board-head"><i class="kerb"></i><div><h2>${esc(trackOf(b.trip))}</h2><p class="mute">${esc(b.trip.sim)} · ${count(b.trips, 'Fahrt', 'Fahrten')}, ${count(b.laps, 'Runde', 'Runden')}</p></div></header>
-        <ol>${b.rows.map((r, i) => `<li><button data-r="${esc(r.trip.recording)}"${i ? '' : ' class="first"'}><b class="big">${i + 1}</b><span class="what"><b>${esc(carOf(r.trip))}</b><span>${day(r.trip)} · Runde ${r.number}${everyLap ? '' : ` · aus ${count(r.laps, 'Runde', 'Runden')}`}${r.clean ? '' : ' · nicht sauber'}</span></span><span class="best"><b class="big">${runTime(r)}</b><span>${i ? signed(r.gap, 3) + '\u00a0s' : 'Bestzeit'}</span></span></button></li>`).join('')}</ol>
+      ${boards.length ? `<div class="boards">${boards.map((b, n) => `<section class="panel board" data-game="${kerb(b.trip.sim)}"><header class="board-head"><i class="kerb"></i><div><h2>${esc(trackOf(b.trip))}</h2><p class="mute">${esc(b.trip.sim)} · ${count(b.trips, 'Fahrt', 'Fahrten')}, ${count(b.laps, 'Runde', 'Runden')}</p></div></header>
+        <ol>${b.rows.map((r, i) => `<li><button data-r="${esc(r.trip.recording)}"${i ? '' : ' class="first"'}><b class="big">${i + 1}</b><span class="what"><b>${esc(carOf(r.trip))}</b><span>${day(r.trip)} · Runde ${r.number}${everyLap ? '' : ` · aus ${count(r.laps, 'Runde', 'Runden')}`}${r.clean ? '' : ' · nicht sauber'}</span></span><span class="best"><b class="big">${runTime(r)}</b><span>${i ? signed(r.gap, 3) + '\u00a0s' : 'Bestzeit'}</span></span></button>${canPin(r) ? `<button class="pin" data-pin="${n}/${i}" aria-pressed="${isPinned(r)}">${isPinned(r) ? 'Deine Vergleichsrunde' : 'Als Vergleichsrunde nehmen'}</button>` : ''}</li>`).join('')}</ol>
         ${b.bestSectors.length ? `<p class="mute small">Beste Sektoren${b.cars > 1 ? ' über alle Autos' : ''}: ${b.bestSectors.map((s, i) => `S${i + 1} ${num(s, 2)}`).join(' · ')}</p>` : ''}</section>`).join('')}</div>` : '<p class="lead">Hier gibt es noch keine Rundenzeit.</p>'}
-      <p class="mute small">Nicht sauber sind Runden mit Vorfall, neben der Strecke oder ungültige. Sie stehen immer hinter den sauberen. · ≈ berechnete Zeit</p>`;
+      <p class="mute small">Mit deiner Vergleichsrunde startet die Analyse bei jeder Fahrt mit diesem Auto auf dieser Strecke. Noch ein Klick hebt die Wahl auf.${cloud.compare ? '' : ' Online geht das mit deinen drei schnellsten Runden je Auto.'}</p><p class="mute small">Nicht sauber sind Runden mit Vorfall, neben der Strecke oder ungültige. Sie stehen immer hinter den sauberen. · ≈ berechnete Zeit</p>`;
     bindFilter();
+    main.querySelectorAll('[data-pin]').forEach(b => b.onclick = () => { const [n, i] = b.dataset.pin.split('/'); pin(boards[n].rows[i]); show(true); });
     $('#by-car').onclick = () => { everyLap = false; show(true); };
     $('#by-lap').onclick = () => { everyLap = true; show(true); };
   },
@@ -131,7 +150,7 @@ const views = {
       <section><h2>Deine Runden</h2><div class="laps">${full.map(l => `<button data-lap="${l.index}"${l === best ? ' class="best"' : ''}><span>Runde ${l.number}${note(l) ? ' · ' + note(l) : ''}</span><b class="big">${l.isOfficial ? '' : '≈ '}${lapTime(l.time)}</b><span>${l === best ? 'Bestzeit' : '+' + num(l.time - best.time, 3) + '\u00a0s'}</span><small>${l.sectorTimes.map((t, i) => `<span>S${i + 1} ${l.isClean && t === S.bestSectors[i] ? '<i class="dot"></i>' : ''}${num(t, 2)}</span>`).join('')}</small></button>`).join('')}</div>
       <p class="mute small"><i class="dot"></i>bester Sektor · Luft ${unit(S.airTemperature, 0, '°C')}, Asphalt ${unit(S.trackTemperature, 0, '°C')} · ${S.laps.length - full.length} unvollständige Runden sind ausgeblendet</p></section>`;
     main.querySelectorAll('.todo button').forEach(b => b.onclick = () => toCorner(slow.index, b.dataset.n ? +b.dataset.n : null));
-    main.querySelectorAll('[data-lap]').forEach(b => b.onclick = () => toCorner(+b.dataset.lap, null));
+    main.querySelectorAll('[data-lap]').forEach(b => b.onclick = () => toCorner(+b.dataset.lap, null, pinned() ?? best.index));
     bindTip();
     main.querySelectorAll('[data-place]').forEach(b => b.onclick = () => go('rennen'));
     const shown = slow || best;
@@ -306,15 +325,15 @@ function tips() {
 const empty = (title, text) => { main.innerHTML = `<section><h1>${title}</h1><p class="lead">${text}</p></section>`; };
 // The app can compare any two laps with the same car on the same track. Online there are only the pairs that were uploaded.
 function pickRef() {
-  if (state.ref !== state.lap && (S.references.includes(state.ref) || cloud.compare && lap(state.ref))) return;
-  state.ref = S.references.find(i => i !== state.lap) ?? S.others[0]?.index;
+  if (state.ref !== state.lap && lap(state.ref) && (cloud.compare || compare(state.lap, state.ref))) return;
+  state.ref = S.references.find(i => i !== state.lap) ?? S.others.find(l => cloud.compare || compare(state.lap, l.index))?.index;
 }
 const pair = () => { const o = lap(state.ref); return [opened, state.lap, o?.recording ?? opened, o?.source ?? state.ref]; };
 const lapOption = (l, sel, text) => `<option value="${esc(l.index)}"${l.index === sel ? ' selected' : ''}>${text}</option>`;
 function pickBar() {
   const name = l => `Runde ${l.number} · ${lapTime(l.time)}${l === best ? ' · Bestzeit' : note(l) ? ' · ' + note(l) : ''}`;
-  const refs = full.filter(l => l.index !== state.lap && (cloud.compare || S.references.includes(l.index))).map(l => lapOption(l, state.ref, name(l))).join('');
-  const others = S.others.map(l => lapOption(l, state.ref, `${lapTime(l.time)} · Runde ${l.number}${note(l) ? ' · ' + note(l) : ''}`)).join('');
+  const refs = full.filter(l => l.index !== state.lap && (cloud.compare || compare(state.lap, l.index))).map(l => lapOption(l, state.ref, name(l))).join('');
+  const others = S.others.filter(l => cloud.compare || compare(state.lap, l.index)).map(l => lapOption(l, state.ref, `${lapTime(l.time)} · Runde ${l.number}${note(l) ? ' · ' + note(l) : ''}`)).join('');
   return `<section class="bar"><label>Diese Runde<select id="lap">${full.map(l => lapOption(l, state.lap, name(l))).join('')}</select></label><label>vergleichen mit<select id="ref">${others ? `<optgroup label="Diese Fahrt">${refs}</optgroup><optgroup label="Andere Fahrten mit diesem Auto">${others}</optgroup>` : refs}</select></label></section>`;
 }
 function bindPick() {
@@ -326,11 +345,11 @@ function lapFigures(own, ref) {
     ['Auf der Bremse', l => unit(l.brakingShare == null ? null : l.brakingShare * 100, 0, '%')], ['Verbrauch', l => unit(l.fuelUsed, 2, 'l')], ['Vorfallpunkte', l => num(l.incidents)]];
   return `<details><summary>Kennzahlen der Runden</summary><div class="scroll"><table><thead><tr><th></th><th>Runde ${esc(own.number)}</th><th>Runde ${esc(ref.number)}</th></tr></thead><tbody>${rows.map(([n, f]) => `<tr><td>${n}</td><td>${f(own)}</td><td>${f(ref)}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
-/* Laps of other trips that may stand in for the reference, fastest clean one first. Only the app can calculate with them. */
+/* Laps of other trips that may stand in for the reference, fastest clean one first. The app can take any of them, online there are only those that came with the trip. */
 function otherLaps(recording) {
   const now = trips.find(t => t.recording === recording);
-  if (!cloud.compare || !now?.track || !now.car) return [];
-  return trips.filter(t => t !== now && tripList.setting(t) === tripList.setting(now)).flatMap(t => tripList.laps(t).map(({ index }) => { const l = t.lap_list.find(x => x.index === index); return { ...l, index: t.recording + '|' + index, source: index, recording: t.recording, number: `${l.number} vom ${day(t)}` }; })).sort((a, b) => b.isClean - a.isClean || a.time - b.time);
+  if (!now?.track || !now.car) return [];
+  return trips.filter(t => t !== now && tripList.setting(t) === tripList.setting(now)).flatMap(t => tripList.laps(t).map(({ index }) => { const l = t.lap_list.find(x => x.index === index); return { ...l, index: t.recording + '|' + index, source: index, recording: t.recording, number: `${l.number} vom ${day(t)}` }; })).filter(l => cloud.compare || S.curves[l.index]).sort((a, b) => b.isClean - a.isClean || a.time - b.time);
 }
 /* Fetches what the chosen pair of laps needs and is not there yet. */
 async function prepare(page) {
@@ -388,7 +407,13 @@ function use(data) {
   S.at = Array.from({ length: n }, (_, i) => i === n - 1 ? S.trackLengthRounded : i * S.step);
   const other = full.filter(l => l !== best).sort((a, b) => a.time - b.time)[0] || best;
   state = { lap: other?.index, ref: best?.index, corner: null, pos: 0, rate: 1, all: false };
-  if (state.lap === state.ref) pickRef();
+  const chosen = pinned();
+  if (chosen !== undefined) {
+    state.ref = chosen;
+    // Against a lap of another trip the best lap of this one is the most telling.
+    if (typeof chosen === 'string' || chosen === state.lap) state.lap = best.index;
+  }
+  if (best) pickRef();
   try { state.all = !!localStorage.getItem('all'); } catch {}
 }
 

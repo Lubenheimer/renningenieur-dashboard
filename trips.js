@@ -9,8 +9,13 @@ const tripList = (() => {
   const groups = (list, key) => { const m = new Map(); for (const x of list) { const k = key(x); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); } return [...m.values()]; };
   const withGap = entries => entries.map(e => ({ ...e, gap: e.time - entries[0].time }));
 
+  // As many as the app compares every lap with, see DashboardExport.cs.
+  const RECORDS = 3;
+
   return {
     place, setting, laps, best,
+    /* The fastest laps with this car on this track. Only these can be compared with online. */
+    records: (trips, trip) => trip.track && trip.car ? trips.filter(t => setting(t) === setting(trip)).flatMap(laps).sort(byRank).slice(0, RECORDS) : [],
     /* The session of a trip that counts most: the last race, otherwise the last session. Null for trips from older recordings. */
     event(trip) {
       const all = (trip.lap_list || []).map(l => l.event).filter(Boolean);
