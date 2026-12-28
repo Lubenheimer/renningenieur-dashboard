@@ -37,12 +37,26 @@ function cornerFacts(x) {
   return `<dl class="facts">${rows.map(([a, b, on]) => `<div${on ? ' class="on"' : ''}><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
 }
 
+// Each game has its own kerb. The name always stands beside it, so the colour never carries the meaning alone.
+const kerbs = { 'iRacing': 'iracing', 'Le Mans Ultimate': 'lmu', 'Automobilista 2': 'ams2', 'Assetto Corsa Competizione': 'acc', 'F1 25': 'f1', 'Assetto Corsa EVO': 'evo' };
+const kerb = sim => kerbs[sim] || 'other';
+const gameTag = sim => `<p class="game" data-game="${kerb(sim)}"><i class="kerb"></i>${esc(sim)}</p>`;
+/* Game and trip in the header. Everything below belongs to the chosen game. */
+function head() {
+  const sim = trips.find(t => t.recording === opened).sim, games = [...new Set(trips.map(t => t.sim))];
+  $('header').dataset.game = kerb(sim);
+  $('#games').innerHTML = games.map(g => { const n = trips.filter(t => t.sim === g).length; return `<button data-game="${kerb(g)}" data-sim="${esc(g)}" aria-pressed="${g === sim}"><i class="kerb"></i><b>${esc(g)}</b><span>${n === 1 ? '1 Fahrt' : n + ' Fahrten'}</span></button>`; }).join('');
+  $('#games').querySelectorAll('button').forEach(b => b.onclick = () => { if (b.dataset.sim !== trips.find(t => t.recording === opened).sim) open(trips.find(t => t.sim === b.dataset.sim).recording, true); });
+  $('#pick').innerHTML = `<select id="trip" aria-label="Fahrt">${trips.filter(t => t.sim === sim).map(t => `<option value="${esc(t.recording)}"${t.recording === opened ? ' selected' : ''}>${new Date(t.started_at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${esc(t.track || 'Strecke nicht verfügbar')} · ${lapTime(t.best_time)}</option>`).join('')}</select>`;
+  $('#trip').onchange = e => open(e.target.value, true);
+}
+
 const views = {
   fahrt() {
     const d = new Date(S.startedAt), slow = full.filter(l => l !== best).sort((a, b) => a.time - b.time)[0];
     const c = slow && compare(slow.index, best.index), gain = S.idealTime == null ? null : best.time - S.idealTime;
     main.innerHTML = `<section class="hero"><div class="text">
-      <div><p class="mute">${esc(trackName())}<br>${[S.car, S.sim].filter(Boolean).map(esc).join(' · ')} · ${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      <div>${gameTag(S.sim)}<p class="mute">${esc(trackName())}<br>${S.car ? esc(S.car) + ' · ' : ''}${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
       <h1 class="time">${lapTime(best.time)}</h1><p class="lead">Deine Bestzeit.${gain >= .01 ? ` Mit deinen besten Abschnitten zusammen wäre ≈&nbsp;${lapTime(S.idealTime)} drin.` : ''}</p></div>
       ${c?.findings.length ? `<div><h2>Hier holst du am meisten</h2><p class="mute">Runde ${slow.number} gegen deine Bestzeit</p><div class="todo">${c.findings.map(f => `<button data-n="${f.number ?? ''}"><b>${esc(f.place)}</b><b>${num(f.loss, 2)}&nbsp;s</b><span>${esc(f.goals[0] || 'Keine klare Ursache')}</span></button>`).join('')}</div></div>` : ''}
       </div><div class="panel"><div class="map" id="map"></div>${c ? lossKey() : ''}</div></section>
@@ -169,10 +183,10 @@ const views = {
     const day = t => new Date(t.started_at).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
     if (!mine.length) return empty('Hier gibt es noch keine Rundenzeit', 'Fahr eine volle Runde, dann siehst du hier deinen Fortschritt.');
     const gain = mine[0].best_time - Math.min(...mine.map(t => t.best_time)), places = [];
-    for (const t of trips.filter(t => t.best_time != null)) { const p = places.find(q => ['sim', 'track', 'track_configuration', 'car'].every(k => q[0][k] === t[k])); p ? p.push(t) : places.push([t]); }
-    main.innerHTML = `<div><h1>${mine.length < 2 ? 'Deine erste Fahrt hier ist der Startpunkt' : gain >= .001 ? `${num(gain, 3)}&nbsp;s schneller als bei deiner ersten Fahrt` : 'Deine erste Fahrt hier ist noch die schnellste'}</h1><p class="lead">${[name(now), now.car, now.sim].filter(Boolean).map(esc).join(', ')}</p></div>
+    for (const t of trips.filter(t => t.sim === now.sim && t.best_time != null)) { const p = places.find(q => ['sim', 'track', 'track_configuration', 'car'].every(k => q[0][k] === t[k])); p ? p.push(t) : places.push([t]); }
+    main.innerHTML = `<div>${gameTag(now.sim)}<h1>${mine.length < 2 ? 'Deine erste Fahrt hier ist der Startpunkt' : gain >= .001 ? `${num(gain, 3)}&nbsp;s schneller als bei deiner ersten Fahrt` : 'Deine erste Fahrt hier ist noch die schnellste'}</h1><p class="lead">${[name(now), now.car].filter(Boolean).map(esc).join(', ')}</p></div>
       <div class="grid two"><section class="panel"><h2>Bestzeit je Fahrt</h2><div class="chart" id="prog"></div></section>
-      <section class="panel"><h2>Deine Strecken</h2><div class="trips">${places.map((p, i) => { const b = p.reduce((a, t) => t.best_time < a.best_time ? t : a); return `<button data-i="${i}"><b>${esc(name(b))}</b><b>${lapTime(b.best_time)}</b><span>${[b.car, b.sim].filter(Boolean).map(esc).join(' · ')}</span><span>${p.length === 1 ? '1 Fahrt' : p.length + ' Fahrten'}</span></button>`; }).join('')}</div></section></div>
+      <section class="panel"><h2>Deine Strecken in ${esc(now.sim)}</h2><div class="trips">${places.map((p, i) => { const b = p.reduce((a, t) => t.best_time < a.best_time ? t : a); return `<button data-i="${i}"><b>${esc(name(b))}</b><b>${lapTime(b.best_time)}</b><span>${esc(b.car || 'Auto nicht verfügbar')}</span><span>${p.length === 1 ? '1 Fahrt' : p.length + ' Fahrten'}</span></button>`; }).join('')}</div></section></div>
       <section class="panel"><h2>Fahrten auf dieser Strecke</h2><div class="trips">${[...mine].reverse().map(t => `<button data-r="${esc(t.recording)}"><b>${day(t)}</b><b>${lapTime(t.best_time)}</b><span>${t.laps === 1 ? '1 volle Runde' : t.laps + ' volle Runden'}</span><span>ansehen</span></button>`).join('')}</div></section>`;
     main.querySelectorAll('[data-i]').forEach(b => b.onclick = () => open(places[b.dataset.i][0].recording, true));
     main.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { location.hash = 'fahrt'; open(b.dataset.r); });
@@ -226,13 +240,13 @@ async function open(recording, stay) {
     if (!loaded.has(recording)) loaded.set(recording, await cloud.session(recording));
     // A newer choice wins over a slow older one.
     if (turn !== latest) return;
-    opened = recording; use(loaded.get(recording)); if ($('#trip')) $('#trip').value = recording;
+    opened = recording; use(loaded.get(recording)); head();
     if (!stay && location.hash === '#fortschritt') location.hash = 'fahrt'; else show();
   } catch (e) { failed(e); }
 }
 
 function login(message) {
-  stop(); S = null; loaded.clear(); trips = []; $('#tools').replaceChildren(); $('nav').hidden = true;
+  stop(); S = null; loaded.clear(); trips = []; for (const id of ['#tools', '#games', '#pick']) $(id).replaceChildren(); delete $('header').dataset.game; $('nav').hidden = true;
   main.innerHTML = `<form class="login panel" id="login"><h1>Anmelden</h1><label>E-Mail<input type="email" id="email" name="email" autocomplete="username" required></label><label>Passwort<input type="password" id="password" name="password" autocomplete="current-password" required></label><p class="bad" role="alert" id="why"></p><button class="main">Anmelden</button></form>`;
   $('#why').textContent = message || '';
   $('#login').onsubmit = async e => {
@@ -273,10 +287,9 @@ async function start() {
   try {
     trips = await cloud.list();
     $('nav').hidden = !trips.length;
-    $('#tools').innerHTML = `${trips.length ? `<select id="trip" aria-label="Fahrt">${trips.map(t => `<option value="${esc(t.recording)}">${new Date(t.started_at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${esc(t.track || 'Strecke nicht verfügbar')} · ${lapTime(t.best_time)}</option>`).join('')}</select>` : ''}<button id="connect">App verbinden</button><button id="out">Abmelden</button>`;
+    $('#tools').innerHTML = `<button id="connect">App verbinden</button><button id="out">Abmelden</button>`;
     $('#connect').onclick = connect; $('#out').onclick = async () => { await cloud.signOut(); login(); };
     if (!trips.length) return empty('Noch keine Fahrten', 'Verbinde zuerst die App auf deinem PC, oben rechts. Danach erscheinen deine Fahrten hier nach dem Fahren von selbst.');
-    $('#trip').onchange = e => open(e.target.value, true);
     await open(trips[0].recording, true);
   } catch (e) { failed(e); }
 }
@@ -286,7 +299,7 @@ else (async () => {
   try {
     use(await (await fetch('session.json')).json());
     trips = [{ recording: 'example', started_at: S.startedAt, sim: S.sim, track: S.track, track_configuration: S.trackConfiguration, car: S.car, best_time: S.bestTime, laps: S.fullLaps }];
-    opened = 'example'; loaded.set('example', S); $('#tools').textContent = 'Beispielfahrt'; show();
+    opened = 'example'; loaded.set('example', S); head(); $('#tools').textContent = 'Beispielfahrt'; show();
   } catch (e) { main.innerHTML = '<p class="wait">Die Fahrt konnte nicht geladen werden. Lade die Seite neu.</p>'; console.error(e); }
 })();
 }
