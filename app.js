@@ -7,7 +7,7 @@ const lapTime = s => { if (s == null) return 'n. v.'; const ms = Math.round(s * 
 const signed = (v, d) => (v > 0 ? '+' : v < 0 ? '−' : '±') + num(Math.abs(v), d);
 const figs = list => `<dl class="figs">${list.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>`;
 
-let S, full, best, clean, state, trips = [], opened, stop = () => {};
+let S, full, best, clean, state, trips = [], opened, filter = {}, everyLap = false, stop = () => {};
 const lap = i => S.laps.find(l => l.index === i);
 const compare = (a, b) => S.comparisons.find(c => c.lap === a && c.reference === b);
 // Seconds behind the reference at each point, from the two exported time curves.
@@ -23,7 +23,7 @@ const keys = list => `<p class="key">${list.map(([c, t]) => `<span><i style="bac
 const lossKey = () => keys([['loss', 'langsamer'], ['gain', 'schneller'], ['ref', 'praktisch gleich']]);
 const place = n => n == null ? 'Start und Ziel' : 'Kurve ' + n;
 const refName = () => state.ref === best.index ? 'deine Bestzeit' : `Runde ${lap(state.ref).number}`;
-const toCorner = (own, n) => { state.lap = own; state.ref = best.index; pickRef(); state.corner = n; location.hash = 'analyse'; };
+const toCorner = (own, n) => { state.lap = own; state.ref = best.index; pickRef(); state.corner = n; go('analyse'); };
 
 /* What was different in one corner, as sentences with both values. */
 function cornerFacts(x) {
@@ -41,23 +41,84 @@ function cornerFacts(x) {
 const kerbs = { 'iRacing': 'iracing', 'Le Mans Ultimate': 'lmu', 'Automobilista 2': 'ams2', 'Assetto Corsa Competizione': 'acc', 'F1 25': 'f1', 'Assetto Corsa EVO': 'evo' };
 const kerb = sim => kerbs[sim] || 'other';
 const gameTag = sim => `<p class="game" data-game="${kerb(sim)}"><i class="kerb"></i>${esc(sim)}</p>`;
-/* Game and trip in the header. Everything below belongs to the chosen game. */
-function head() {
-  const sim = trips.find(t => t.recording === opened).sim, games = [...new Set(trips.map(t => t.sim))];
-  $('header').dataset.game = kerb(sim);
-  $('#games').innerHTML = games.map(g => { const n = trips.filter(t => t.sim === g).length; return `<button data-game="${kerb(g)}" data-sim="${esc(g)}" aria-pressed="${g === sim}"><i class="kerb"></i><b>${esc(g)}</b><span>${n === 1 ? '1 Fahrt' : n + ' Fahrten'}</span></button>`; }).join('');
-  $('#games').querySelectorAll('button').forEach(b => b.onclick = () => { if (b.dataset.sim !== trips.find(t => t.recording === opened).sim) open(trips.find(t => t.sim === b.dataset.sim).recording, true); });
-  $('#pick').innerHTML = `<select id="trip" aria-label="Fahrt">${trips.filter(t => t.sim === sim).map(t => `<option value="${esc(t.recording)}"${t.recording === opened ? ' selected' : ''}>${new Date(t.started_at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${esc(t.track || 'Strecke nicht verfügbar')} · ${lapTime(t.best_time)}</option>`).join('')}</select>`;
-  $('#trip').onchange = e => open(e.target.value, true);
+const trackOf = t => (t.track || 'Strecke nicht verfügbar') + (t.track_configuration ? ` (${t.track_configuration})` : '');
+const carOf = t => t.car || 'Auto nicht verfügbar';
+const count = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+const day = t => new Date(t.started_at).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
+const clock = t => new Date(t.started_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+// ≈ marks a time that was calculated instead of taken from the game.
+const runTime = r => r ? (r.official ? '' : '≈ ') + lapTime(r.time) : 'keine Zeit';
+const tripPages = { fahrt: 'Fahrt', analyse: 'Analyse', kurven: 'Konstanz', setup: 'Setup', fortschritt: 'Fortschritt' };
+
+/* The address holds the page and the trip, so that back, reload and bookmarks work. */
+function route() {
+  const [page, id] = location.hash.slice(1).split('/');
+  let recording; try { recording = decodeURIComponent(id || ''); } catch {}
+  return { page: views[page] ? page : 'uebersicht', recording: trips.some(t => t.recording === recording) ? recording : opened || trips[0]?.recording };
+}
+function go(page, recording = opened) {
+  const to = '#' + page + (tripPages[page] ? '/' + encodeURIComponent(recording) : '');
+  location.hash === to ? show() : location.hash = to;
 }
 
+/* Games on top on every page. The bar of a trip only appears inside a trip. */
+function head(page, recording) {
+  const inTrip = !!tripPages[page], sim = inTrip ? trips.find(t => t.recording === recording).sim : filter.sim;
+  sim ? $('header').dataset.game = kerb(sim) : delete $('header').dataset.game;
+  $('#games').innerHTML = `<button data-sim="" aria-pressed="${!sim}"><b>Alle Spiele</b></button>` + tripList.games(trips).map(g => `<button data-game="${kerb(g.sim)}" data-sim="${esc(g.sim)}" aria-pressed="${g.sim === sim}"><i class="kerb"></i><b>${esc(g.sim)}</b></button>`).join('');
+  $('#games').querySelectorAll('button').forEach(b => b.onclick = () => { filter = { sim: b.dataset.sim || undefined }; go(inTrip ? 'uebersicht' : page); });
+  $('#main-nav').hidden = false; $('#trip-bar').hidden = !inTrip;
+  document.querySelectorAll('#main-nav a').forEach(a => a.hash === '#' + page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  if (!inTrip) return;
+  $('#trip-bar nav').innerHTML = Object.entries(tripPages).map(([p, n]) => `<a href="#${p}/${encodeURIComponent(recording)}"${p === page ? ' aria-current="page"' : ''}>${n}</a>`).join('');
+  $('#pick').innerHTML = `<select id="trip" aria-label="Fahrt">${trips.filter(t => t.sim === sim).map(t => `<option value="${esc(t.recording)}"${t.recording === recording ? ' selected' : ''}>${day(t)}, ${clock(t)} · ${esc(trackOf(t))} · ${esc(carOf(t))}</option>`).join('')}</select>`;
+  $('#trip').onchange = e => go(page, e.target.value);
+}
+
+/* Track and car filters, shared by overview and leaderboard. Only choices that lead to a trip are offered. */
+function filterBar() {
+  const inGame = trips.filter(t => !filter.sim || t.sim === filter.sim), names = (list, of) => [...new Set(list.map(of))].sort((a, b) => a.localeCompare(b, 'de'));
+  const pick = (id, label, all, list, value) => `<label>${label}<select id="${id}"><option value="">${all}</option>${list.map(n => `<option${n === value ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+  return pick('f-track', 'Strecke', 'Alle Strecken', names(inGame.filter(t => !filter.car || carOf(t) === filter.car), trackOf), filter.track) + pick('f-car', 'Auto', 'Alle Autos', names(inGame.filter(t => !filter.track || trackOf(t) === filter.track), carOf), filter.car);
+}
+function bindFilter() {
+  $('#f-track').onchange = e => { filter.track = e.target.value || undefined; show(true); };
+  $('#f-car').onchange = e => { filter.car = e.target.value || undefined; show(true); };
+  main.querySelectorAll('[data-r]').forEach(b => b.onclick = () => go('fahrt', b.dataset.r));
+}
+const chosen = () => trips.filter(t => (!filter.sim || t.sim === filter.sim) && (!filter.track || trackOf(t) === filter.track) && (!filter.car || carOf(t) === filter.car));
+
 const views = {
+  uebersicht() {
+    const list = chosen(), ids = new Set(list.map(t => t.recording)), rows = tripList.overview(trips).filter(o => ids.has(o.trip.recording)), all = tripList.games(trips);
+    main.innerHTML = `<div>${filter.sim ? gameTag(filter.sim) : ''}<h1>Deine Fahrten</h1><p class="lead">${count(list.length, 'Fahrt', 'Fahrten')}, ${count(list.reduce((n, t) => n + t.laps, 0), 'volle Runde', 'volle Runden')}</p></div>
+      ${filter.sim ? '' : `<section class="cards">${all.map(g => `<button class="card" data-game="${kerb(g.sim)}" data-g="${esc(g.sim)}">${gameTag(g.sim)}<span class="counts"><span><b class="big">${num(g.trips)}</b>${g.trips === 1 ? 'Fahrt' : 'Fahrten'}</span><span><b class="big">${num(g.laps)}</b>${g.laps === 1 ? 'Runde' : 'Runden'}</span><span><b class="big">${num(g.tracks)}</b>${g.tracks === 1 ? 'Strecke' : 'Strecken'}</span><span><b class="big">${num(g.cars)}</b>${g.cars === 1 ? 'Auto' : 'Autos'}</span></span><span class="mute">Zuletzt am ${day({ started_at: g.last })}</span></button>`).join('')}</section>`}
+      <section class="panel"><div class="bar">${filterBar()}</div>
+      <div class="sessions" role="list">${rows.map(({ trip: t, best: b, isRecord, gap }) => `<button role="listitem" data-game="${kerb(t.sim)}" data-r="${esc(t.recording)}"><i class="kerb" title="${esc(t.sim)}"></i><span class="what"><b>${esc(trackOf(t))}</b><span>${esc(carOf(t))}</span></span><span class="when">${filter.sim ? '' : `<b>${esc(t.sim)}</b>`}<span>${day(t)}, ${clock(t)} · ${count(t.laps, 'Runde', 'Runden')}</span></span><span class="best"><b>${runTime(b)}</b><span>${!b ? '' : isRecord ? '<i class="dot"></i>deine Bestzeit' : gap == null ? 'nicht sauber' : `+${num(gap, 3)}\u00a0s`}</span></span></button>`).join('')}</div>
+      <p class="mute small"><i class="dot"></i>schnellste saubere Runde auf dieser Strecke mit diesem Auto · ≈ berechnete Zeit</p></section>`;
+    bindFilter();
+    main.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { filter = { sim: b.dataset.g }; show(); });
+  },
+
+  bestenliste() {
+    const boards = tripList.boards(chosen(), everyLap);
+    main.innerHTML = `<div>${filter.sim ? gameTag(filter.sim) : ''}<h1>Deine Bestenliste</h1><p class="lead">${everyLap ? 'Deine zehn schnellsten Runden je Strecke.' : 'Deine beste Runde mit jedem Auto, je Strecke.'}</p></div>
+      <section class="panel bar"><div class="modes" role="group" aria-label="Ansicht"><button id="by-car" aria-pressed="${!everyLap}">Beste je Auto</button><button id="by-lap" aria-pressed="${everyLap}">Schnellste Runden</button></div>${filterBar()}</section>
+      ${boards.length ? `<div class="boards">${boards.map(b => `<section class="panel board" data-game="${kerb(b.trip.sim)}"><header class="board-head"><i class="kerb"></i><div><h2>${esc(trackOf(b.trip))}</h2><p class="mute">${esc(b.trip.sim)} · ${count(b.trips, 'Fahrt', 'Fahrten')}, ${count(b.laps, 'Runde', 'Runden')}</p></div></header>
+        <ol>${b.rows.map((r, i) => `<li><button data-r="${esc(r.trip.recording)}"${i ? '' : ' class="first"'}><b class="big">${i + 1}</b><span class="what"><b>${esc(carOf(r.trip))}</b><span>${day(r.trip)} · Runde ${r.number}${everyLap ? '' : ` · aus ${count(r.laps, 'Runde', 'Runden')}`}${r.clean ? '' : ' · nicht sauber'}</span></span><span class="best"><b class="big">${runTime(r)}</b><span>${i ? signed(r.gap, 3) + '\u00a0s' : 'Bestzeit'}</span></span></button></li>`).join('')}</ol>
+        ${b.bestSectors.length ? `<p class="mute small">Beste Sektoren${b.cars > 1 ? ' über alle Autos' : ''}: ${b.bestSectors.map((s, i) => `S${i + 1} ${num(s, 2)}`).join(' · ')}</p>` : ''}</section>`).join('')}</div>` : '<p class="lead">Hier gibt es noch keine Rundenzeit.</p>'}
+      <p class="mute small">Nicht sauber sind Runden mit Vorfall, neben der Strecke oder ungültige. Sie stehen immer hinter den sauberen. · ≈ berechnete Zeit</p>`;
+    bindFilter();
+    $('#by-car').onclick = () => { everyLap = false; show(true); };
+    $('#by-lap').onclick = () => { everyLap = true; show(true); };
+  },
+
   fahrt() {
     const d = new Date(S.startedAt), slow = full.filter(l => l !== best).sort((a, b) => a.time - b.time)[0];
     const c = slow && compare(slow.index, best.index), gain = S.idealTime == null ? null : best.time - S.idealTime;
     main.innerHTML = `<section class="hero"><div class="text">
-      <div>${gameTag(S.sim)}<p class="mute">${esc(trackName())}<br>${S.car ? esc(S.car) + ' · ' : ''}${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
-      <h1 class="time">${lapTime(best.time)}</h1><p class="lead">Deine Bestzeit.${gain >= .01 ? ` Mit deinen besten Abschnitten zusammen wäre ≈&nbsp;${lapTime(S.idealTime)} drin.` : ''}</p></div>
+      <div>${gameTag(S.sim)}<h2>${esc(trackName())}</h2><p class="car">${esc(carOf(S))}</p><p class="mute">${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      <h1 class="time">${best.isOfficial ? '' : '≈ '}${lapTime(best.time)}</h1><p class="lead">Deine beste Runde in dieser Fahrt.${gain >= .01 ? ` Mit deinen besten Abschnitten zusammen wäre ≈&nbsp;${lapTime(S.idealTime)} drin.` : ''}</p></div>
       ${c?.findings.length ? `<div><h2>Hier holst du am meisten</h2><p class="mute">Runde ${slow.number} gegen deine Bestzeit</p><div class="todo">${c.findings.map(f => `<button data-n="${f.number ?? ''}"><b>${esc(f.place)}</b><b>${num(f.loss, 2)}&nbsp;s</b><span>${esc(f.goals[0] || 'Keine klare Ursache')}</span></button>`).join('')}</div></div>` : ''}
       </div><div class="panel"><div class="map" id="map"></div>${c ? lossKey() : ''}</div></section>
       <section><h2>Deine Runden</h2><div class="laps">${full.map(l => `<button data-lap="${l.index}"${l === best ? ' class="best"' : ''}><span>Runde ${l.number}${note(l) ? ' · ' + note(l) : ''}</span><b class="big">${l.isOfficial ? '' : '≈ '}${lapTime(l.time)}</b><span>${l === best ? 'Bestzeit' : '+' + num(l.time - best.time, 3) + '\u00a0s'}</span><small>${l.sectorTimes.map((t, i) => `<span>S${i + 1} ${l.isClean && t === S.bestSectors[i] ? '<i class="dot"></i>' : ''}${num(t, 2)}</span>`).join('')}</small></button>`).join('')}</div>
@@ -178,18 +239,13 @@ const views = {
   },
 
   fortschritt() {
-    const same = t => t.sim === now.sim && t.track === now.track && t.track_configuration === now.track_configuration && t.car === now.car;
-    const now = trips.find(t => t.recording === opened) || trips[0], mine = trips.filter(t => same(t) && t.best_time != null).reverse(), name = t => (t.track || 'Strecke nicht verfügbar') + (t.track_configuration ? ` (${t.track_configuration})` : '');
-    const day = t => new Date(t.started_at).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
+    const now = trips.find(t => t.recording === opened), mine = trips.filter(t => tripList.setting(t) === tripList.setting(now) && t.best_time != null).reverse();
     if (!mine.length) return empty('Hier gibt es noch keine Rundenzeit', 'Fahr eine volle Runde, dann siehst du hier deinen Fortschritt.');
-    const gain = mine[0].best_time - Math.min(...mine.map(t => t.best_time)), places = [];
-    for (const t of trips.filter(t => t.sim === now.sim && t.best_time != null)) { const p = places.find(q => ['sim', 'track', 'track_configuration', 'car'].every(k => q[0][k] === t[k])); p ? p.push(t) : places.push([t]); }
-    main.innerHTML = `<div>${gameTag(now.sim)}<h1>${mine.length < 2 ? 'Deine erste Fahrt hier ist der Startpunkt' : gain >= .001 ? `${num(gain, 3)}&nbsp;s schneller als bei deiner ersten Fahrt` : 'Deine erste Fahrt hier ist noch die schnellste'}</h1><p class="lead">${[name(now), now.car].filter(Boolean).map(esc).join(', ')}</p></div>
+    const gain = mine[0].best_time - Math.min(...mine.map(t => t.best_time));
+    main.innerHTML = `<div>${gameTag(now.sim)}<h1>${mine.length < 2 ? 'Deine erste Fahrt hier ist der Startpunkt' : gain >= .001 ? `${num(gain, 3)}&nbsp;s schneller als bei deiner ersten Fahrt` : 'Deine erste Fahrt hier ist noch die schnellste'}</h1><p class="lead">${esc(trackOf(now))}, ${esc(carOf(now))}</p></div>
       <div class="grid two"><section class="panel"><h2>Bestzeit je Fahrt</h2><div class="chart" id="prog"></div></section>
-      <section class="panel"><h2>Deine Strecken in ${esc(now.sim)}</h2><div class="trips">${places.map((p, i) => { const b = p.reduce((a, t) => t.best_time < a.best_time ? t : a); return `<button data-i="${i}"><b>${esc(name(b))}</b><b>${lapTime(b.best_time)}</b><span>${esc(b.car || 'Auto nicht verfügbar')}</span><span>${p.length === 1 ? '1 Fahrt' : p.length + ' Fahrten'}</span></button>`; }).join('')}</div></section></div>
-      <section class="panel"><h2>Fahrten auf dieser Strecke</h2><div class="trips">${[...mine].reverse().map(t => `<button data-r="${esc(t.recording)}"><b>${day(t)}</b><b>${lapTime(t.best_time)}</b><span>${t.laps === 1 ? '1 volle Runde' : t.laps + ' volle Runden'}</span><span>ansehen</span></button>`).join('')}</div></section>`;
-    main.querySelectorAll('[data-i]').forEach(b => b.onclick = () => open(places[b.dataset.i][0].recording, true));
-    main.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { location.hash = 'fahrt'; open(b.dataset.r); });
+      <section class="panel"><h2>Fahrten mit diesem Auto auf dieser Strecke</h2><div class="trips">${[...mine].reverse().map(t => `<button data-r="${esc(t.recording)}"><b>${day(t)}</b><b>${lapTime(t.best_time)}</b><span>${t.laps === 1 ? '1 volle Runde' : t.laps + ' volle Runden'}</span><span>ansehen</span></button>`).join('')}</div></section></div>`;
+    main.querySelectorAll('[data-r]').forEach(b => b.onclick = () => go('fahrt', b.dataset.r));
     const host = $('#prog'), w = host.clientWidth, h = 300, times = mine.map(t => t.best_time), top = Math.min(...times), low = Math.max(...times), pad = Math.max(.2, (low - top) * .15);
     const X = i => times.length === 1 ? w / 2 : 76 + i * (w - 130) / (times.length - 1), Y = t => 20 + (low + pad - t) / (low - top + 2 * pad) * (h - 60), svg = el('svg', { viewBox: `0 0 ${w} ${h}`, height: h, role: 'img', 'aria-label': 'Bestzeit je Fahrt' });
     for (const t of new Set([top, low])) svg.append(el('line', { x1: 66, x2: w - 10, y1: Y(t), y2: Y(t), stroke: 'var(--line)' }), el('text', { x: 60, y: Y(t) + 4, 'text-anchor': 'end' }, lapTime(t)));
@@ -210,15 +266,31 @@ function tips() {
 }
 const empty = (title, text) => { main.innerHTML = `<section><h1>${title}</h1><p class="lead">${text}</p></section>`; };
 function pickRef() { if (state.ref === state.lap || !S.references.includes(state.ref)) state.ref = S.references.find(i => i !== state.lap); }
-function show(keep) {
-  stop(); stop = () => {};
-  const y = scrollY, name = views[location.hash.slice(1)] ? location.hash.slice(1) : 'fahrt';
-  document.querySelectorAll('nav a').forEach(a => a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  $('#tip').hidden = true;
-  if (!full.length && name !== 'setup' && name !== 'fortschritt') empty('In dieser Fahrt gibt es keine auswertbare Runde', 'Das Spiel hat dafür nicht genug Daten geliefert.'); else views[name](); scrollTo(0, keep === true ? y : 0);
+const loaded = new Map();
+let latest = 0;
+async function show(keep) {
+  const turn = ++latest, y = scrollY, { page, recording } = route();
+  stop(); stop = () => {}; $('#tip').hidden = true;
+  if (!trips.length) return;
+  try {
+    head(page, recording);
+    if (tripPages[page] && (recording !== opened || !S)) {
+      if (!loaded.has(recording)) {
+        main.innerHTML = '<p class="wait">Die Fahrt wird geladen …</p>';
+        const data = await cloud.session(recording);
+        if (!data) throw new Error('Diese Fahrt gibt es nicht mehr.');
+        loaded.set(recording, data);
+        // A newer choice wins over a slow older one.
+        if (turn !== latest) return;
+      }
+      opened = recording; use(loaded.get(recording));
+    }
+    if (tripPages[page] && !full.length && page !== 'setup' && page !== 'fortschritt') empty('In dieser Fahrt gibt es keine auswertbare Runde', 'Das Spiel hat dafür nicht genug Daten geliefert.'); else views[page]();
+    scrollTo(0, keep === true ? y : 0);
+  } catch (e) { if (turn === latest) failed(e); }
 }
-addEventListener('hashchange', () => { if (S) show(); });
-let width = innerWidth; addEventListener('resize', () => { if (S && innerWidth !== width) { width = innerWidth; clearTimeout(show.t); show.t = setTimeout(() => show(true), 150); } });
+addEventListener('hashchange', () => show());
+let width = innerWidth; addEventListener('resize', () => { if (trips.length && innerWidth !== width) { width = innerWidth; clearTimeout(show.t); show.t = setTimeout(() => show(true), 150); } });
 
 function use(data) {
   S = data;
@@ -232,21 +304,8 @@ function use(data) {
   try { state.all = !!localStorage.getItem('all'); } catch {}
 }
 
-const loaded = new Map();
-let latest = 0;
-async function open(recording, stay) {
-  const turn = ++latest;
-  try {
-    if (!loaded.has(recording)) loaded.set(recording, await cloud.session(recording));
-    // A newer choice wins over a slow older one.
-    if (turn !== latest) return;
-    opened = recording; use(loaded.get(recording)); head();
-    if (!stay && location.hash === '#fortschritt') location.hash = 'fahrt'; else show();
-  } catch (e) { failed(e); }
-}
-
 function login(message) {
-  stop(); S = null; loaded.clear(); trips = []; for (const id of ['#tools', '#games', '#pick']) $(id).replaceChildren(); delete $('header').dataset.game; $('nav').hidden = true;
+  stop(); latest++; S = null; opened = undefined; filter = {}; loaded.clear(); trips = []; for (const id of ['#tools', '#games', '#pick']) $(id).replaceChildren(); delete $('header').dataset.game; $('#main-nav').hidden = $('#trip-bar').hidden = true;
   main.innerHTML = `<form class="login panel" id="login"><h1>Anmelden</h1><label>E-Mail<input type="email" id="email" name="email" autocomplete="username" required></label><label>Passwort<input type="password" id="password" name="password" autocomplete="current-password" required></label><p class="bad" role="alert" id="why"></p><button class="main">Anmelden</button></form>`;
   $('#why').textContent = message || '';
   $('#login').onsubmit = async e => {
@@ -286,11 +345,10 @@ async function start() {
   main.innerHTML = '<p class="wait">Deine Fahrten werden geladen …</p>';
   try {
     trips = await cloud.list();
-    $('nav').hidden = !trips.length;
     $('#tools').innerHTML = `<button id="connect">App verbinden</button><button id="out">Abmelden</button>`;
     $('#connect').onclick = connect; $('#out').onclick = async () => { await cloud.signOut(); login(); };
     if (!trips.length) return empty('Noch keine Fahrten', 'Verbinde zuerst die App auf deinem PC, oben rechts. Danach erscheinen deine Fahrten hier nach dem Fahren von selbst.');
-    await open(trips[0].recording, true);
+    show();
   } catch (e) { failed(e); }
 }
 
@@ -298,8 +356,8 @@ if (CLOUD) start();
 else (async () => {
   try {
     use(await (await fetch('session.json')).json());
-    trips = [{ recording: 'example', started_at: S.startedAt, sim: S.sim, track: S.track, track_configuration: S.trackConfiguration, car: S.car, best_time: S.bestTime, laps: S.fullLaps }];
-    opened = 'example'; loaded.set('example', S); head(); $('#tools').textContent = 'Beispielfahrt'; show();
+    trips = [{ recording: 'example', started_at: S.startedAt, sim: S.sim, track: S.track, track_configuration: S.trackConfiguration, car: S.car, best_time: S.bestTime, laps: S.fullLaps, lap_list: S.laps }];
+    opened = 'example'; loaded.set('example', S); $('#tools').textContent = 'Beispielfahrt'; show();
   } catch (e) { main.innerHTML = '<p class="wait">Die Fahrt konnte nicht geladen werden. Lade die Seite neu.</p>'; console.error(e); }
 })();
 }

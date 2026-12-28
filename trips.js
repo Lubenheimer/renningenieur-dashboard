@@ -1,0 +1,35 @@
+// Overview and personal leaderboard, from the trips and their laps. No drawing here, so that it can be tested: node --test web/*.test.js
+const tripList = (() => {
+  const place = t => [t.sim, t.track, t.track_configuration].join('\n');
+  const setting = t => place(t) + '\n' + t.car;
+  // Clean laps first, then the fastest. A lap with an incident only counts while there is no clean one.
+  const byRank = (a, b) => b.clean - a.clean || a.time - b.time;
+  const laps = trip => (trip.lap_list || []).filter(l => l.time != null).map(l => ({ trip, time: l.time, clean: !!l.isClean, official: !!l.isOfficial, number: l.number, index: l.index, sectors: l.sectorTimes || [] }));
+  const best = trip => laps(trip).sort(byRank)[0] ?? null;
+  const groups = (list, key) => { const m = new Map(); for (const x of list) { const k = key(x); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); } return [...m.values()]; };
+  const withGap = entries => entries.map(e => ({ ...e, gap: e.time - entries[0].time }));
+
+  return {
+    place, setting, laps, best,
+    /* Each trip with its best lap and the distance to the record on the same track in the same car. */
+    overview(trips) {
+      const record = new Map(groups(trips, setting).map(g => [setting(g[0]), g.map(best).filter(Boolean).sort(byRank)[0]]));
+      return trips.map(trip => { const own = best(trip), r = record.get(setting(trip)); return { trip, best: own, isRecord: !!own && own.trip === r.trip, gap: own && own.clean === r.clean ? own.time - r.time : null }; });
+    },
+    games: trips => groups(trips, t => t.sim).map(g => ({ sim: g[0].sim, trips: g.length, laps: g.reduce((n, t) => n + t.laps, 0), tracks: groups(g, place).length, cars: groups(g.filter(t => t.car), t => t.car).length, last: g.reduce((a, t) => new Date(t.started_at) > new Date(a) ? t.started_at : a, g[0].started_at) })),
+    /* One board per track. Laps of different games never meet, their tracks are not the same. */
+    boards(trips, everyLap, count = 10) {
+      return groups(trips, place).map(g => {
+        const all = g.flatMap(laps).sort(byRank), clean = all.filter(l => l.clean);
+        const sectors = Math.max(0, ...clean.map(l => l.sectors.length));
+        return {
+          trip: g[0], trips: g.length, laps: g.reduce((n, t) => n + t.laps, 0),
+          cars: groups(all, l => l.trip.car).length,
+          rows: withGap(everyLap ? all.slice(0, count) : groups(all, l => l.trip.car).map(c => ({ ...c[0], laps: c.length })).sort(byRank)),
+          bestSectors: Array.from({ length: sectors }, (_, i) => Math.min(...clean.filter(l => l.sectors.length === sectors).map(l => l.sectors[i]))),
+        };
+      }).filter(b => b.rows.length);
+    },
+  };
+})();
+if (typeof module !== 'undefined') module.exports = tripList;

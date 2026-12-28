@@ -34,7 +34,7 @@ const cloud = (() => {
     get isSignedIn() { return !!login; },
     signIn: (email, password) => token('password', { email, password }),
     async signOut() { const old = login; keep(null); if (old) await send('/auth/v1/logout?scope=local', { method: 'POST', headers: { Authorization: 'Bearer ' + old.access } }).catch(() => {}); },
-    list: () => call('/rest/v1/sessions?select=recording,started_at,sim,track,track_configuration,car,best_time,laps&order=started_at.desc&limit=1000'),
+    list: () => call('/rest/v1/sessions?select=recording,started_at,sim,track,track_configuration,car,best_time,laps,lap_list&order=started_at.desc&limit=1000'),
     session: async id => (await call('/rest/v1/sessions?select=data&recording=eq.' + encodeURIComponent(id)))[0]?.data,
     connectApp: async () => [CLOUD.address, CLOUD.key, await call('/rest/v1/rpc/connect_app', { method: 'POST', body: '{}' })].join('|'),
   };
