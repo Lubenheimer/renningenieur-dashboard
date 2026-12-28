@@ -23,6 +23,9 @@ const keys = list => `<p class="key">${list.map(([c, t]) => `<span><i style="bac
 const lossKey = () => keys([['loss', 'langsamer'], ['gain', 'schneller'], ['ref', 'praktisch gleich']]);
 const place = n => n == null ? 'Start und Ziel' : 'Kurve ' + n;
 const refName = () => state.ref === best.index ? 'deine Bestzeit' : `Runde ${lap(state.ref).number}`;
+const first = () => S.setupAdvice?.hints.find(h => h.rank === 'first');
+const setupTip = () => first() ? `<button class="tip" data-setup><span>Am Setup zuerst ausprobieren</span><b>${esc(first().title)}</b><span>Warum und was noch geht</span></button>` : '';
+const bindTip = () => main.querySelectorAll('[data-setup]').forEach(b => b.onclick = () => go('setup'));
 const toCorner = (own, n) => { state.lap = own; state.ref = best.index; pickRef(); state.corner = n; go('analyse'); };
 
 /* What was different in one corner, as sentences with both values. */
@@ -119,12 +122,13 @@ const views = {
     main.innerHTML = `<section class="hero"><div class="text">
       <div>${gameTag(S.sim)}<h2>${esc(trackName())}</h2><p class="car">${esc(carOf(S))}</p><p class="mute">${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
       <h1 class="time">${best.isOfficial ? '' : '≈ '}${lapTime(best.time)}</h1><p class="lead">Deine beste Runde in dieser Fahrt.${gain >= .01 ? ` Mit deinen besten Abschnitten zusammen wäre ≈&nbsp;${lapTime(S.idealTime)} drin.` : ''}</p></div>
-      ${c?.findings.length ? `<div><h2>Hier holst du am meisten</h2><p class="mute">Runde ${slow.number} gegen deine Bestzeit</p><div class="todo">${c.findings.map(f => `<button data-n="${f.number ?? ''}"><b>${esc(f.place)}</b><b>${num(f.loss, 2)}&nbsp;s</b><span>${esc(f.goals[0] || 'Keine klare Ursache')}</span></button>`).join('')}</div></div>` : ''}
+      ${c?.findings.length ? `<div><h2>Hier holst du am meisten</h2><p class="mute">Runde ${slow.number} gegen deine Bestzeit</p><div class="todo">${c.findings.map(f => `<button data-n="${f.number ?? ''}"><b>${esc(f.place)}</b><b>${num(f.loss, 2)}&nbsp;s</b><span>${esc(f.goals[0] || 'Keine klare Ursache')}</span></button>`).join('')}</div></div>` : ''}${setupTip()}
       </div><div class="panel"><div class="map" id="map"></div>${c ? lossKey() : ''}</div></section>
       <section><h2>Deine Runden</h2><div class="laps">${full.map(l => `<button data-lap="${l.index}"${l === best ? ' class="best"' : ''}><span>Runde ${l.number}${note(l) ? ' · ' + note(l) : ''}</span><b class="big">${l.isOfficial ? '' : '≈ '}${lapTime(l.time)}</b><span>${l === best ? 'Bestzeit' : '+' + num(l.time - best.time, 3) + '\u00a0s'}</span><small>${l.sectorTimes.map((t, i) => `<span>S${i + 1} ${l.isClean && t === S.bestSectors[i] ? '<i class="dot"></i>' : ''}${num(t, 2)}</span>`).join('')}</small></button>`).join('')}</div>
       <p class="mute small"><i class="dot"></i>bester Sektor · Luft ${unit(S.airTemperature, 0, '°C')}, Asphalt ${unit(S.trackTemperature, 0, '°C')} · ${S.laps.length - full.length} unvollständige Runden sind ausgeblendet</p></section>`;
     main.querySelectorAll('.todo button').forEach(b => b.onclick = () => toCorner(slow.index, b.dataset.n ? +b.dataset.n : null));
     main.querySelectorAll('[data-lap]').forEach(b => b.onclick = () => toCorner(+b.dataset.lap, null));
+    bindTip();
     const shown = slow || best;
     trackMap($('#map'), S.curves[shown.index], c ? lossColors(c) : pedalColors(S.curves[shown.index]), { name: 'Streckenkarte', step: S.step, corners: S.corners, hot: c ? c.findings.map(f => f.number) : [], dim: () => false, onCorner: n => toCorner(shown.index, n) });
   },
@@ -140,7 +144,7 @@ const views = {
       ${found?.goals.length ? `<p class="goal"><b>Probier das:</b> ${esc(found.goals.join(', '))}.</p>` : ''}${cornerFacts(here)}`
       : `<div><h1>${num(Math.abs(gap), 3)}&nbsp;s ${gap >= 0 ? 'langsamer' : 'schneller'}</h1><p class="lead">als ${refName()}. Tippe auf eine Kurve, um zu sehen, warum.</p></div>
       <div class="bars">${c.sections.map(x => { const w = Math.abs(x.loss) / biggest * 50; return `<button data-c="${x.number ?? ''}"${x.number == null ? ' disabled' : ''}><span>${place(x.number)}</span><span class="rail"><i style="background:${tone(x)};width:${w}%;${x.loss > 0 ? 'left:50%' : `right:50%`}"></i></span><b>${signed(+x.loss.toFixed(2), 2)}</b></button>`; }).join('')}</div>
-      <p class="mute small">Sekunden je Abschnitt. Rechts der Mitte verlierst du Zeit, links gewinnst du.</p>`;
+      <p class="mute small">Sekunden je Abschnitt. Rechts der Mitte verlierst du Zeit, links gewinnst du.</p>${setupTip()}`;
     main.innerHTML = `<section class="bar"><label>Diese Runde<select id="lap">${options(state.lap)}</select></label><label>vergleichen mit<select id="ref">${options(state.ref, state.lap)}</select></label></section>
       <div class="grid analyse"><section class="panel stack c1">${side}</section>
       <section class="panel stack c2"><div class="map" id="map"></div><div id="key"></div>
@@ -156,6 +160,7 @@ const views = {
     $('#lap').onchange = e => { state.lap = +e.target.value; pickRef(); show(true); };
     $('#ref').onchange = e => { state.ref = +e.target.value; if (state.ref === state.lap) pickRef(); show(true); };
     $('#key').innerHTML = lossKey();
+    bindTip();
 
     // Hovering must not interrupt the playback, a click does.
     let frame = 0;
@@ -224,7 +229,10 @@ const views = {
   },
 
   setup() {
-    if (!S.setup?.rows.length) { main.innerHTML = '<h1>Für diese Fahrt ist kein Setup verfügbar</h1>'; return; }
+    // Trips uploaded by an older app have no advice yet.
+    const a = S.setupAdvice, advice = !a ? '' : `<section class="panel"><h2>Was du am Setup ausprobieren kannst</h2><p class="mute">${esc(a.summary)}</p>
+      ${a.hints.map(h => `<div class="hint ${esc(h.rank)}"><span>${esc(h.label)}</span><div><b>${esc(h.title)}</b><p>${esc(h.reason)}</p>${h.note ? `<p class="mute">${esc(h.note)}</p>` : ''}</div></div>`).join('')}</section>`;
+    if (!S.setup?.rows.length) { main.innerHTML = '<h1>Für diese Fahrt ist kein Setup verfügbar</h1>' + advice; return; }
     // Values of the four wheels go side by side, everything else stays a list.
     const wheels = ['vorne links', 'vorne rechts', 'hinten links', 'hinten rechts'], table = new Map(), groups = new Map(); let title = '';
     for (const r of S.setup.rows) {
@@ -233,7 +241,7 @@ const views = {
       if (w >= 0) { if (!table.has(r.name)) table.set(r.name, []); table.get(r.name)[w] = r.value; }
       else { if (!groups.has(title)) groups.set(title, []); groups.get(title).push(r); }
     }
-    main.innerHTML = `<div><h1>Setup ${esc(S.setup.title)}</h1><p class="lead">Damit bist du deine Bestzeit gefahren.</p></div>
+    main.innerHTML = `<div><h1>${S.setup.title === 'Setup' ? 'Dein Setup' : 'Setup ' + esc(S.setup.title)}</h1><p class="lead">Damit bist du deine Bestzeit gefahren.</p></div>${advice}
       <div class="grid two">${table.size ? `<section class="panel"><h2>An den vier Rädern</h2><div class="scroll"><table class="wheels"><thead><tr><th></th>${wheels.map(w => `<th>${w.replace(' ', '<br>')}</th>`).join('')}</tr></thead><tbody>${[...table].map(([n, v]) => `<tr><td>${esc(n)}</td>${wheels.map((_, i) => `<td>${esc(v[i] ?? '–')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
       <section class="panel setup">${[...groups].map(([g, rows]) => `<section><h3>${esc(g)}</h3><dl>${rows.map(r => `<dt>${esc(r.name)}</dt><dd>${esc(r.value)}</dd>`).join('')}</dl></section>`).join('')}</section></div>`;
   },
