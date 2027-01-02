@@ -85,7 +85,7 @@ function trackMap(host, curve, colors, opts) {
     if (!hot && clear(x, y) < width / 2 + 12) continue;
     placed.push([x, y]);
     const g = el('g', { style: opts.onCorner ? 'cursor:pointer' : '' });
-    g.append(el('circle', { cx: x, cy: y, r: 14, fill: hot ? 'var(--loss)' : 'var(--raise)' }));
+    g.append(el('circle', { cx: x, cy: y, r: 14, fill: hot ? opts.tone?.(c.number) ?? 'var(--loss)' : 'var(--raise)' }));
     g.append(el('text', { x, y: y + 5, 'text-anchor': 'middle', style: hot ? 'fill:var(--bg);font-weight:700' : 'font-weight:600' }, c.number));
     if (opts.onCorner) g.addEventListener('click', e => { e.stopPropagation(); opts.onCorner(c.number); }); svg.append(g);
   }
