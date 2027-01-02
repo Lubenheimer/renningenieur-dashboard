@@ -403,7 +403,7 @@ function bindPick() {
 }
 function lapFigures(own, ref) {
   const rows = [['Höchsttempo', l => unit(l.topSpeed == null ? null : l.topSpeed * 3.6, 0, 'km/h')], ['Mindesttempo', l => unit(l.minimumSpeed == null ? null : l.minimumSpeed * 3.6, 0, 'km/h')], ['Vollgas', l => unit(l.fullThrottleShare == null ? null : l.fullThrottleShare * 100, 0, '%')],
-    ['Auf der Bremse', l => unit(l.brakingShare == null ? null : l.brakingShare * 100, 0, '%')], ['Verbrauch', l => unit(l.fuelUsed, 2, 'l')], ['Vorfallpunkte', l => num(l.incidents)]];
+    ['Auf der Bremse', l => unit(l.brakingShare == null ? null : l.brakingShare * 100, 0, '%')], ['Verbrauch', l => l.fuelMassUsed != null ? unit(l.fuelMassUsed, 2, 'kg') : unit(l.fuelUsed, 2, 'l')], ['Vorfallpunkte', l => num(l.incidents)]];
   return `<details><summary>Kennzahlen der Runden</summary><div class="scroll"><table><thead><tr><th></th><th>Runde ${esc(own.number)}</th><th>Runde ${esc(ref.number)}</th></tr></thead><tbody>${rows.map(([n, f]) => `<tr><td>${n}</td><td>${f(own)}</td><td>${f(ref)}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
 /* Laps of other trips that may stand in for the reference, fastest clean one first. The app can take any of them, online there are only those that came with the trip. */
